@@ -29,6 +29,11 @@ cloudlinux-selector restart --json --interpreter=nodejs --app-root="$(basename "
 # Passenger'ın standart yeniden başlatma işareti: selector süreci yenilemese bile bir sonraki istekte yeniden başlar.
 mkdir -p tmp && touch tmp/restart.txt
 
+# Selector ve restart.txt çalışan işlemi her zaman yenilemiyor; eskisini kapat, LiteSpeed ilk istekte yeni kodla açar.
+pkill -f "lsnode:$PWD/" || true
+sleep 1
+curl -s -o /dev/null --max-time 30 https://mapwars.online/ || true
+
 # Sunucunun gerçekten yeni kodla açıldığını doğrula: /version'daki commit, çekilen commit'le aynı olmalı.
 WANT="$(git rev-parse --short HEAD 2>/dev/null || echo bilinmiyor)"
 echo "==> Doğrulanıyor (beklenen sürüm: $WANT)"
