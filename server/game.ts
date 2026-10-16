@@ -1,8 +1,8 @@
 // Sunucu otoriter maç simülasyonu: başlangıç fazı, asker artışı, saldırılar, botlar, kazanma.
 import {
-  AIR_INTERCEPT, AIR_SITE_CHANCE, AbilityId, MIN_FLIGHT_MS, FLIGHT_SPEED, Flight, airUpgradeCost, MATCH_LIMIT_MS, MatchResult, NO_OWNER, PlayerStat, SPAWN_PHASE_MS, ServerMsg,
+  AIR_INTERCEPT, AIR_RELOAD_MS, AIR_SITE_CHANCE, AbilityId, airRadius, MIN_FLIGHT_MS, FLIGHT_SPEED, Flight, airUpgradeCost, MATCH_LIMIT_MS, MatchResult, NO_OWNER, PlayerStat, SPAWN_PHASE_MS, ServerMsg,
   StrikeEvent, TERRAIN_COST, TICK_MS, TURRET_FIRE_MS, Terrain, WALL_BONUS, WALL_BREAK, WALL_SHIELD, WALL_SLOW, WIN_LAND_RATIO,
-  BOAT_SPEED, BOT_LEVELS, Boat, BotDifficulty, BotLevel, FORT_COST, FORT_SLOW, RAIL_MAX, SEA_HOP, SHIP_DAMAGE, Ship,
+  ALLY_REQUEST_MS, AllyAction, FRONT_GAP, MAX_FRONTS, BOAT_SPEED, BOT_LEVELS, Boat, BotDifficulty, BotLevel, MAX_ALLIES, FORT_COST, FORT_SLOW, RAIL_MAX, SEA_HOP, SHIP_DAMAGE, Ship,
   TRAIN_EVERY_MS, TRAIN_SPEED, Train, abilityCost, trainGold, abilityDef, isLocked,
 } from "../shared/protocol.js";
 import { getMap } from "./mapgen.js";
@@ -49,6 +49,9 @@ interface Attack {
   /** Cephe: son tick'te alınan karelerin ortası (ekranda asker sayısı burada yazar). */
   fx: number;
   fy: number;
+  /** Ortak sınır boyunca birbirinden uzak en fazla MAX_FRONTS cephe noktası; saniyede bir yenilenir. */
+  fronts: { x: number; y: number }[];
+  frontsAt: number;
 }
 
 type BoatState = Boat & { path: number[]; pos: number; target: number; land: number; cx: number; cy: number };
@@ -78,6 +81,9 @@ export class Match {
   private hops: Map<number, number[]>;
   /** Botların zorluk ayarları. */
   private bot: BotLevel;
+  /** İttifaklar "küçükId-büyükId" anahtarıyla; öneriler "kimden>kime" -> son geçerlilik zamanı. */
+  private alliances = new Set<string>();
+  private allyRequests = new Map<string, number>();
   /** kare indeksi -> sahip: limanlar ve savunma kuleleri */
   private ports = new Map<number, number>();
   private forts = new Map<number, number>();
@@ -94,7 +100,7 @@ export class Match {
   private incomes: number[] = [];
   private nextObjId = 1;
   /** kare indeksi -> hava savunması bataryası */
-  private airSites = new Map<number, { owner: number; lvl: number }>();
+  private airSites = new Map<number, { owner: number; lvl: number; readyAt: number }>();
   /** Havadaki füzeler; `tried`: bu füzeyi düşürmeyi zaten denemiş bataryalar. */
   private flights: (Flight & { tried: Set<number> })[] = [];
   private nextFlightId = 1;
@@ -195,6 +201,7 @@ export class Match {
     if (i < 0 || this.terrain[i] === Terrain.Water) return;
     const target = this.owner[i];
     if (target === pid) return;
+    if (this.allied(pid, target)) return void p.send?.({ t: "error", message: "Müttefikine saldıramazsın 🤝" });
     const r = Math.min(1, Math.max(0.01, ratio));
     const troops = Math.floor(p.troops * r);
     if (troops < 1) return;
@@ -205,19 +212,24 @@ export class Match {
         p.send?.({ t: "error", message: p.ports ? "Gemiyle oraya bir yol bulunamadı." : "Oraya karadan ulaşamazsın — önce kıyıya bir liman kur ⚓" });
       return;
     }
+    if (!this.addAttack(pid, target, troops, x, y))
+      return void p.send?.({ t: "error", message: `Aynı anda en fazla ${MAX_FRONTS} hedefe saldırabilirsin` });
     p.troops -= troops;
-    this.addAttack(pid, target, troops, x, y);
   }
 
-  private addAttack(pid: number, target: number, troops: number, x: number, y: number) {
+  /** Aynı hedefe süren saldırıya eklenir; yeni hedefse ve MAX_FRONTS hedefe zaten saldırılıyorsa false. */
+  private addAttack(pid: number, target: number, troops: number, x: number, y: number): boolean {
     const existing = this.attacks.find((a) => a.attacker === pid && a.target === target);
     if (existing) {
       existing.troops += troops;
       existing.cx = x;
       existing.cy = y;
-    } else {
-      this.attacks.push({ attacker: pid, target, troops, cx: x, cy: y, fx: x, fy: y });
+      existing.frontsAt = 0; // cepheler yeni tıklanan noktaya göre yeniden seçilsin
+      return true;
     }
+    if (this.attacks.filter((a) => a.attacker === pid).length >= MAX_FRONTS) return false;
+    this.attacks.push({ attacker: pid, target, troops, cx: x, cy: y, fx: x, fy: y, fronts: [], frontsAt: 0 });
+    return true;
   }
 
   /**
@@ -302,7 +314,8 @@ export class Match {
     const zone = abilityDef("port").radius!;
     this.boats = this.boats.filter((b) => {
       for (const s of this.ships) {
-        if (s.owner !== b.owner && Math.hypot(b.x - s.px, b.y - s.py) <= zone) b.troops -= b.troops * SHIP_DAMAGE + 2;
+        if (s.owner !== b.owner && !this.allied(s.owner, b.owner) && Math.hypot(b.x - s.px, b.y - s.py) <= zone)
+          b.troops -= b.troops * SHIP_DAMAGE + 2;
       }
       if (b.troops < 1) {
         this.events.push({ weapon: "artillery", x: Math.round(b.x), y: Math.round(b.y), radius: 1, by: b.owner, target: 0, intercepted: true });
@@ -317,14 +330,14 @@ export class Match {
       const att = this.players[b.owner - 1];
       if (!att.alive) return false;
       const o = this.owner[b.land];
-      if (o === b.owner) { att.troops += b.troops; return false; }
+      if (o === b.owner || this.allied(o, b.owner)) { att.troops += b.troops; return false; }
       const def = o === NO_OWNER ? undefined : this.players[o - 1];
       const mult = TERRAIN_COST[this.terrain[b.land] as Terrain];
       const cost = def ? (2 + (def.troops / Math.max(1, def.tiles)) * 0.8) * mult * (1 + WALL_BONUS * def.wallLvl) : 2 * mult;
       if (b.troops < cost) return false; // çıkarma püskürtüldü
       this.setOwner(b.land, b.owner);
       // Çıkarmadan sonra kalan askerler hedef bölgeye saldırmaya devam eder.
-      this.addAttack(b.owner, b.target, b.troops - cost, b.cx, b.cy);
+      if (!this.addAttack(b.owner, b.target, b.troops - cost, b.cx, b.cy)) att.troops += b.troops - cost;
       return false;
     });
   }
@@ -481,7 +494,7 @@ export class Match {
       else this.cities.set(i, pid);
     } else {
       const from = this.nearestOwned(pid, x, y, a.range!);
-      if (this.idx(x, y) < 0 || from < 0) return false;
+      if (this.idx(x, y) < 0 || from < 0 || this.allied(pid, this.owner[this.idx(x, y)])) return false;
       this.launch(p, id, from, Math.floor(x), Math.floor(y));
     }
     p.gold -= cost;
@@ -501,7 +514,7 @@ export class Match {
     }
     const cost = abilityCost("air", p);
     if (p.gold < cost || this.cityNear(i, CITY_SPACING)) return false;
-    this.airSites.set(i, { owner: p.id, lvl: 1 });
+    this.airSites.set(i, { owner: p.id, lvl: 1, readyAt: 0 });
     p.airSites++;
     p.gold -= cost;
     return true;
@@ -523,7 +536,6 @@ export class Match {
    * düşürülemezse hedefe varınca patlar.
    */
   private runFlights(now: number) {
-    const r = abilityDef("air").radius!;
     const w = this.map.width;
     this.flights = this.flights.filter((f) => {
       const k = Math.min(1, (now - f.t0) / (f.t1 - f.t0));
@@ -531,9 +543,11 @@ export class Match {
       const factor = AIR_INTERCEPT[f.weapon] ?? 0;
       if (factor > 0) {
         for (const [i, s] of this.airSites) {
-          if (s.owner === f.by || f.tried.has(i)) continue;
-          if (Math.hypot((i % w) - x, ((i / w) | 0) - y) > r) continue;
+          // Dolmakta olan batarya ateş edemez; füze alanda kalırsa dolunca yine dener.
+          if (s.owner === f.by || this.allied(s.owner, f.by) || f.tried.has(i) || now < s.readyAt) continue;
+          if (Math.hypot((i % w) - x, ((i / w) | 0) - y) > airRadius(s.lvl)) continue;
           f.tried.add(i);
+          s.readyAt = now + AIR_RELOAD_MS[s.lvl];
           const sx = i % w, sy = (i / w) | 0;
           const ev = { weapon: f.weapon, x: Math.round(x), y: Math.round(y), by: f.by, target: s.owner, sx, sy };
           if (Math.random() < AIR_SITE_CHANCE[s.lvl] * factor) {
@@ -562,7 +576,7 @@ export class Match {
         const i = this.idx(x + dx, y + dy);
         if (i < 0 || this.terrain[i] === Terrain.Water) continue;
         const o = this.owner[i];
-        if (o === p.id) continue; // kendi toprağına zarar vermez
+        if (o === p.id || this.allied(p.id, o)) continue; // kendi ve müttefik toprağına zarar vermez
         this.cities.delete(i);
         this.turrets.delete(i);
         this.airSites.delete(i);
@@ -600,7 +614,7 @@ export class Match {
           if (dx * dx + dy * dy > r * r) continue;
           const i = this.idx(tx + dx, ty + dy);
           const o = i < 0 ? NO_OWNER : this.owner[i];
-          if (o === NO_OWNER || o === t.owner) continue;
+          if (o === NO_OWNER || o === t.owner || this.allied(o, t.owner)) continue;
           if (this.cities.has(i) || this.turrets.has(i)) building = i;
           if (Math.random() * ++seen < 1) enemy = i; // rastgele örnekleme
         }
@@ -639,6 +653,100 @@ export class Match {
     return false;
   }
 
+  // ---------- İttifak ----------
+
+  allied(a: number, b: number) {
+    return a !== b && a !== NO_OWNER && b !== NO_OWNER && this.alliances.has(a < b ? `${a}-${b}` : `${b}-${a}`);
+  }
+
+  private allyCount(pid: number) {
+    let n = 0;
+    for (const k of this.alliances) if (k.split("-").map(Number).includes(pid)) n++;
+    return n;
+  }
+
+  private notice(pid: number, message: string) {
+    this.players[pid - 1]?.send?.({ t: "notice", message });
+  }
+
+  /** Öneri / kabul / ret / bozma. Botlara öneri gelirse hemen kendi kurallarına göre karar verirler. */
+  ally(pid: number, target: number, action: AllyAction) {
+    const p = this.players[pid - 1], t = this.players[target - 1];
+    if (!p || !t || p === t || !p.alive || !t.alive || this.phase !== "battle") return;
+    const key = pid < target ? `${pid}-${target}` : `${target}-${pid}`;
+    if (action === "break") {
+      if (!this.alliances.delete(key)) return;
+      this.notice(target, `${p.name} ittifakı bozdu! ⚔`);
+      this.notice(pid, `${t.name} ile ittifak bozuldu`);
+      return;
+    }
+    if (action === "propose") {
+      if (this.alliances.has(key)) return;
+      if (this.allyCount(pid) >= MAX_ALLIES) return this.notice(pid, `En fazla ${MAX_ALLIES} müttefikin olabilir`);
+      // Karşı taraf da bana önermişse bu bir kabul sayılır.
+      if ((this.allyRequests.get(`${target}>${pid}`) ?? 0) > Date.now()) return this.formAlliance(target, pid);
+      if (t.isBot) {
+        if (this.botAccepts(t, p)) this.formAlliance(pid, target);
+        else this.notice(pid, `${t.name} ittifak teklifini reddetti`);
+        return;
+      }
+      this.allyRequests.set(`${pid}>${target}`, Date.now() + ALLY_REQUEST_MS);
+      t.send?.({ t: "allyRequest", from: pid, name: p.name });
+      this.notice(pid, `${t.name} oyuncusuna ittifak teklif edildi`);
+      return;
+    }
+    // accept / reject: pid, target'ın önerisine yanıt veriyor.
+    const req = `${target}>${pid}`;
+    const valid = (this.allyRequests.get(req) ?? 0) > Date.now();
+    this.allyRequests.delete(req);
+    if (!valid) return this.notice(pid, "Teklifin süresi dolmuş");
+    if (action === "accept") this.formAlliance(target, pid);
+    else this.notice(target, `${p.name} ittifak teklifini reddetti`);
+  }
+
+  private formAlliance(a: number, b: number) {
+    if (this.allyCount(a) >= MAX_ALLIES || this.allyCount(b) >= MAX_ALLIES) return;
+    this.alliances.add(a < b ? `${a}-${b}` : `${b}-${a}`);
+    // Aralarındaki süren saldırılar biter, askerler geri döner.
+    this.attacks = this.attacks.filter((x) => {
+      const between = (x.attacker === a && x.target === b) || (x.attacker === b && x.target === a);
+      if (between) this.players[x.attacker - 1].troops += x.troops;
+      return !between;
+    });
+    const [pa, pb] = [this.players[a - 1], this.players[b - 1]];
+    this.notice(a, `${pb.name} ile ittifak kuruldu 🤝`);
+    this.notice(b, `${pa.name} ile ittifak kuruldu 🤝`);
+  }
+
+  /**
+   * Bot kararı: kendisine saldıran ya da saldırdığı biriyle zor anlaşır; güçlü bir oyuncuya daha kolay
+   * "evet" der. Çok Zor botlar insanlarla nadiren anlaşır.
+   */
+  private botAccepts(bot: Player, from: Player) {
+    if (this.allyCount(bot.id) >= Math.min(MAX_ALLIES, 2)) return false;
+    let chance = 0.45;
+    if (from.tiles > bot.tiles * 1.5) chance += 0.3;
+    if (from.tiles < bot.tiles * 0.4) chance -= 0.25;
+    const fighting = this.attacks.some((x) => (x.attacker === bot.id && x.target === from.id) || (x.attacker === from.id && x.target === bot.id));
+    if (fighting) chance -= 0.3;
+    if (this.bot.huntsHumans && !from.isBot) chance -= 0.3;
+    return Math.random() < Math.max(0.05, chance);
+  }
+
+  /** Botlar ara sıra ittifak önerir; sadece müttefikleri kaldıysa en zayıfıyla ittifakı bozar (ihanet). */
+  private botDiplomacy(p: Player) {
+    const alive = this.players.filter((q) => q.alive && q !== p);
+    if (alive.length && alive.every((q) => this.allied(p.id, q.id))) {
+      const victim = [...alive].sort((a, b) => a.tiles - b.tiles)[0];
+      return this.ally(p.id, victim.id, "break");
+    }
+    if (Math.random() < 0.03 && this.allyCount(p.id) < 2) {
+      const cand = alive.filter((q) => !this.allied(p.id, q.id) && q.tiles > p.tiles * 0.5 && q.tiles < p.tiles * 2.5);
+      const q = cand[Math.floor(Math.random() * cand.length)];
+      if (q && !((this.allyRequests.get(`${p.id}>${q.id}`) ?? 0) > Date.now())) this.ally(p.id, q.id, "propose");
+    }
+  }
+
   /** Oyuncu çıkarsa ülkesini bir bot yönetmeye devam eder; elendiyse sadece izlemeyi bırakır. */
   leave(pid: number) {
     const p = this.players[pid - 1];
@@ -653,7 +761,24 @@ export class Match {
 
   // ---------- Simülasyon ----------
 
+  /** Bir adımda hata olursa sunucu çökmesin: hata loglanır, maç bir sonraki tick'te devam eder. */
   private tick() {
+    try {
+      this.step();
+    } catch (e) {
+      this.tickErrors++;
+      console.error(`Maç adımı hatası (${this.map.id}, ${this.tickErrors}. kez):`, e);
+      // Sürekli hata veren maç sonsuza kadar log basmasın.
+      if (this.tickErrors >= 50) this.finish();
+    }
+  }
+  private tickErrors = 0;
+
+  /** Tick sayacı (cephelerin saniyede bir yenilenmesi için). */
+  private tickNo = 0;
+
+  private step() {
+    this.tickNo++;
     const now = Date.now();
     const battle = now >= this.spawnEndsAt;
     if (battle) {
@@ -678,7 +803,7 @@ export class Match {
     const turrets: number[] = [];
     for (const [i, t] of this.turrets) turrets.push(i, t.owner);
     const airSites: number[] = [];
-    for (const [i, s] of this.airSites) airSites.push(i, s.owner, s.lvl);
+    for (const [i, s] of this.airSites) airSites.push(i, s.owner, s.lvl, Math.max(0, s.readyAt - now));
     const msg: ServerMsg = {
       t: "tick",
       changes: this.changes,
@@ -687,7 +812,9 @@ export class Match {
       turrets,
       airSites,
       flights: this.flights.map(({ tried, ...f }) => f),
-      attacks: this.attacks.flatMap((a) => [a.attacker, Math.round(a.troops), a.fx, a.fy]),
+      // Her cephe için ayrı etiket: asker sayısı cephelere eşit bölünmüş gösterilir.
+      attacks: this.attacks.flatMap((a) => (a.fronts.length ? a.fronts : [{ x: a.fx, y: a.fy }])
+        .flatMap((f, _, all) => [a.attacker, Math.round(a.troops / all.length), f.x, f.y])),
       ports: [...this.ports].flat(),
       forts: [...this.forts].flat(),
       ships: this.ships.map(({ id, owner, x, y, px, py }) => ({ id, owner, x: +x.toFixed(2), y: +y.toFixed(2), px, py })),
@@ -695,6 +822,7 @@ export class Match {
       rails: this.rails,
       trains: this.trains.map(({ id, owner, pts, t0, t1 }) => ({ id, owner, pts, t0, t1 })),
       incomes: this.incomes,
+      alliances: [...this.alliances].flatMap((k) => k.split("-").map(Number)),
       serverNow: now,
       events: this.events,
       players: this.stats(),
@@ -748,12 +876,25 @@ export class Match {
         done.add(a);
         continue;
       }
-      // Tıklanan noktaya yakın kareler önce gider; biraz rastgelelik sınırı doğal gösterir.
       const w = this.map.width;
-      frontier.sort((i, j) => this.score(i, a, w) - this.score(j, a, w));
-      // Duvar cephenin ilerleme hızını düşürür: her tick daha az kare alınır.
+      // Cepheler: tıklanan noktaya en yakın sınır + ortak sınır boyunca birbirinden uzak en fazla 3 nokta daha.
+      if (this.tickNo >= a.frontsAt) {
+        a.fronts = this.pickFronts(frontier, a.cx, a.cy, w);
+        a.frontsAt = this.tickNo + 10;
+      }
+      // Her kare en yakın cepheye olan uzaklığıyla sıralanır; biraz rastgelelik sınırı doğal gösterir.
+      const score = new Map<number, number>();
+      for (const i of frontier) {
+        const x = i % w, y = (i / w) | 0;
+        let d = Infinity;
+        for (const f of a.fronts) d = Math.min(d, Math.hypot(x - f.x, y - f.y));
+        score.set(i, d + Math.random() * 6);
+      }
+      frontier.sort((i, j) => score.get(i)! - score.get(j)!);
+      // Duvar cephenin ilerleme hızını düşürür: her tick daha az kare alınır. Her ek cephe hızı biraz artırır.
       const slow = def ? 1 + WALL_SLOW * def.wallLvl : 1;
-      const take = Math.max(1, Math.round(Math.min(frontier.length, Math.max(2, Math.ceil(frontier.length * 0.12)), 30) / slow));
+      const cap = 30 + 10 * (a.fronts.length - 1);
+      const take = Math.max(1, Math.round(Math.min(frontier.length, Math.max(2, Math.ceil(frontier.length * 0.12)), cap) / slow));
       let sx = 0, sy = 0, taken = 0;
       for (let k = 0; k < take; k++) {
         const i = frontier[k];
@@ -786,10 +927,28 @@ export class Match {
     this.attacks = this.attacks.filter((a) => !done.has(a));
   }
 
-  private score(i: number, a: Attack, w: number) {
-    const dx = (i % w) - a.cx, dy = ((i / w) | 0) - a.cy;
-    return Math.sqrt(dx * dx + dy * dy) + Math.random() * 6;
+  /**
+   * Cephe noktaları: ilki tıklanan noktaya en yakın sınır karesi; sonra, var olanlara en uzak sınır karesi
+   * FRONT_GAP'ten uzaksa yeni cephe olur (en fazla MAX_FRONTS). Büyük sınırlarda örneklem kullanılır.
+   */
+  private pickFronts(frontier: number[], cx: number, cy: number, w: number) {
+    const sample = frontier.length > 400 ? Array.from({ length: 400 }, () => frontier[Math.floor(Math.random() * frontier.length)]) : frontier;
+    const pts = sample.map((i) => ({ x: i % w, y: (i / w) | 0 }));
+    let first = pts[0];
+    for (const p of pts) if (Math.hypot(p.x - cx, p.y - cy) < Math.hypot(first.x - cx, first.y - cy)) first = p;
+    const fronts = [first];
+    while (fronts.length < MAX_FRONTS) {
+      let best = first, bestD = -1;
+      for (const p of pts) {
+        const d = Math.min(...fronts.map((f) => Math.hypot(p.x - f.x, p.y - f.y)));
+        if (d > bestD) { bestD = d; best = p; }
+      }
+      if (bestD < FRONT_GAP) break;
+      fronts.push(best);
+    }
+    return fronts;
   }
+
 
   /** Saldıranın topraklarına komşu olan hedef kareleri. */
   private frontier(attacker: number, target: number): number[] {
@@ -824,7 +983,7 @@ export class Match {
       const x = i % w, y = (i / w) | 0;
       const near = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
       for (const n of [...near, ...(this.hops.get(i) ?? [])]) {
-        if (n < 0 || this.terrain[n] === Terrain.Water || this.owner[n] === pid) continue;
+        if (n < 0 || this.terrain[n] === Terrain.Water || this.owner[n] === pid || this.allied(pid, this.owner[n])) continue;
         if (!out.has(this.owner[n]) || Math.random() < 0.02) out.set(this.owner[n], n);
       }
     }
@@ -838,6 +997,7 @@ export class Match {
       const L = this.bot;
       p.nextBotThink = now + L.thinkMs[0] + Math.random() * (L.thinkMs[1] - L.thinkMs[0]);
       const nb = this.neighbours(p.id);
+      this.botDiplomacy(p);
       if (Math.random() < L.abilityChance) this.botAbilities(p, nb);
       if (p.troops < Math.min(600, p.maxTroops * L.reserve)) continue;
       const neutral = nb.get(NO_OWNER);
@@ -848,7 +1008,7 @@ export class Match {
         let best = -1, bestD = Infinity;
         for (let t = 0; t < 80; t++) {
           const i = Math.floor(Math.random() * this.owner.length);
-          if (this.terrain[i] === Terrain.Water || this.owner[i] === p.id || !this.isCoast(i)) continue;
+          if (this.terrain[i] === Terrain.Water || this.owner[i] === p.id || this.allied(p.id, this.owner[i]) || !this.isCoast(i)) continue;
           for (const pi of myPorts) {
             const d = Math.hypot((i % w) - (pi % w), ((i / w) | 0) - ((pi / w) | 0));
             if (d < bestD) { bestD = d; best = i; }
@@ -945,7 +1105,7 @@ export class Match {
     if (!weapon) return;
     const range = abilityDef(weapon).range!;
     for (const [c, o] of this.cities) {
-      if (o !== p.id && this.inRange(p.id, c % w, (c / w) | 0, range)) {
+      if (o !== p.id && !this.allied(p.id, o) && this.inRange(p.id, c % w, (c / w) | 0, range)) {
         this.ability(p.id, weapon, c % w, (c / w) | 0);
         return;
       }
@@ -1010,7 +1170,9 @@ export class Match {
     const alive = this.players.filter((p) => p.alive);
     const top = [...alive].sort((a, b) => b.tiles - a.tiles)[0];
     const timeUp = now - this.spawnEndsAt >= MATCH_LIMIT_MS;
-    if (alive.length <= 1 || (top && top.tiles >= this.landTiles * WIN_LAND_RATIO) || timeUp) {
+    // Hayatta kalan herkes birbiriyle müttefikse savaş biter; en çok toprağı olan kazanır.
+    const allAllied = alive.every((a) => alive.every((b) => a === b || this.allied(a.id, b.id)));
+    if (alive.length <= 1 || allAllied || (top && top.tiles >= this.landTiles * WIN_LAND_RATIO) || timeUp) {
       this.winnerId = top?.id ?? 0;
       this.finish();
     }

@@ -71,7 +71,7 @@ export const ABILITIES: AbilityDef[] = [
   { id: "wall", name: "DUVAR", key: "D", icon: "🧱", kind: "upgrade", baseCost: 150, costGrowth: 2, maxLevel: 5,
     desc: "Bütün sınırlarını kaplar; her seviye düşman saldırı maliyetini artırır" },
   { id: "air", name: "HAVA SAVUNMASI", key: "H", icon: "🛡", kind: "build", baseCost: 200, costGrowth: 1.5, radius: 14,
-    desc: "Kendi toprağına kur: çemberinden geçen füze ve nükleerleri düşürmeye çalışır. Var olan bataryaya tıklarsan yükseltir (Sv.3'e kadar)" },
+    desc: "Kendi toprağına kur: çemberinden geçen füzeyi vurur, sonra yeniden dolar (Sv.1 5 sn → Sv.5 2 sn). Art arda füzeler geçebilir. Bataryana tıklarsan yükseltir (Sv.5'e kadar, alan büyür)" },
   { id: "reinforce", name: "TAKVİYE", key: "R", icon: "🪖", kind: "boost", baseCost: 200, costGrowth: 1.5, price: 300,
     desc: "Anında kapasitenin %35'i kadar asker (kapasiteyi %25 aşabilir)" },
   { id: "artillery", name: "TOPÇU KULESİ", key: "T", icon: "💥", kind: "build", baseCost: 250, costGrowth: 1.5, price: 500,
@@ -107,9 +107,16 @@ export const WALL_SLOW = 0.6;
 /** Duvar seviyesi başına savunanın kare başına asker kaybındaki bölen. */
 export const WALL_SHIELD = 0.5;
 /** Hava savunması bataryasının seviyesine göre (1–3) füzeyi düşürme şansı. */
-export const AIR_SITE_CHANCE = [0, 0.7, 0.85, 0.95];
-export const AIR_SITE_MAX_LVL = 3;
-/** Bataryayı bir seviye yükseltme maliyeti: 300, 600. */
+export const AIR_SITE_CHANCE = [0, 0.9, 0.92, 0.94, 0.96, 0.98];
+export const AIR_SITE_MAX_LVL = 5;
+/**
+ * Batarya bir önleme füzesi attıktan sonra yeniden dolana kadar (ms) yeni füzeye ateş edemez;
+ * art arda gelen füzeler bu arada geçer. Seviye arttıkça dolum kısalır.
+ */
+export const AIR_RELOAD_MS = [0, 5000, 4000, 3000, 2500, 2000];
+/** Bataryanın koruma yarıçapı: Sv.1'de 14 kare, her seviye +2. */
+export const airRadius = (lvl: number) => abilityDef("air").radius! + (lvl - 1) * 2;
+/** Bataryayı bir seviye yükseltme maliyeti: 300, 600, 1200, 2400. */
 export const airUpgradeCost = (lvl: number) => (lvl >= AIR_SITE_MAX_LVL ? Infinity : 150 * 2 ** lvl);
 /** Silaha göre düşürme şansı çarpanı: büyük bombaları düşürmek zor; topçu mermisi düşürülemez. */
 export const AIR_INTERCEPT: Partial<Record<AbilityId, number>> = {
@@ -241,6 +248,19 @@ export const BOT_LEVELS: Record<BotDifficulty, BotLevel> = {
   },
 };
 
+// ---- Cepheler ----
+/** Bir saldırı ortak sınır boyunca en fazla bu kadar ayrı cephede ilerler; aynı anda en fazla bu kadar hedefe saldırılır. */
+export const MAX_FRONTS = 4;
+/** İki cephenin ayrı sayılması için aralarındaki en az uzaklık (kare). */
+export const FRONT_GAP = 14;
+
+// ---- İttifak ----
+export type AllyAction = "propose" | "accept" | "reject" | "break";
+/** İttifak önerisinin geçerlilik süresi. */
+export const ALLY_REQUEST_MS = 20_000;
+/** Bir oyuncunun en fazla müttefik sayısı. */
+export const MAX_ALLIES = 3;
+
 /**
  * Karadan yürüyerek aşılabilen en fazla su karesi: 1 karelik kanallar (nehir ağzı, İstanbul Boğazı) köprü gibi
  * geçilir; daha geniş her deniz için liman ve gemi gerekir.
@@ -276,6 +296,8 @@ export interface LobbySummary {
   /** Başlamaya kalan ms; null ise sayaç henüz başlamadı. */
   startsInMs: number | null;
   state: "waiting" | "starting" | "playing";
+  /** Süren maçlarda: kaç ms'dir oynanıyor (bu lobilere katılınamaz). */
+  playingForMs?: number;
 }
 
 export interface PlayerStat {
@@ -377,7 +399,8 @@ export type ClientMsg =
   | { t: "attack"; x: number; y: number; ratio: number }
   | { t: "ability"; id: AbilityId; x?: number; y?: number }
   | { t: "leaveMatch" }
-  | { t: "buyUnlock"; id: AbilityId };
+  | { t: "buyUnlock"; id: AbilityId }
+  | { t: "ally"; target: number; action: AllyAction };
 
 // ---- Sunucu -> İstemci ----
 export type ServerMsg =
@@ -397,6 +420,10 @@ export type ServerMsg =
       thumbs: Record<string, string>;
     }
   | { t: "error"; message: string }
+  /** Maç içi bilgi mesajı (ör. ittifak kabul edildi). */
+  | { t: "notice"; message: string }
+  /** Başka bir oyuncu ittifak öneriyor; ALLY_REQUEST_MS içinde yanıtlanmazsa düşer. */
+  | { t: "allyRequest"; from: number; name: string }
   | { t: "unlocked"; id: AbilityId; unlocks: string[]; gold: number }
   /** Oturum geçersiz/çıkış yapıldı: istemci giriş formuna döner. */
   | { t: "loggedOut"; message?: string }
@@ -427,7 +454,7 @@ export type ServerMsg =
       cities: number[];
       /** [kareIndeksi, sahip, ...] bütün topçu kuleleri. */
       turrets: number[];
-      /** [kareIndeksi, sahip, seviye, ...] hava savunması bataryaları. */
+      /** [kareIndeksi, sahip, seviye, dolumaKalanMs, ...] hava savunması bataryaları. */
       airSites: number[];
       /** Havadaki füzeler. */
       flights: Flight[];
@@ -443,6 +470,8 @@ export type ServerMsg =
       trains: Train[];
       /** Tren gelirleri: [x, y, miktar, sahip, ...] (ekranda "+N" yazısı için). */
       incomes: number[];
+      /** İttifaklar: [oyuncuA, oyuncuB, ...] çiftler. */
+      alliances: number[];
       serverNow: number;
       events: StrikeEvent[];
       players: PlayerStat[];

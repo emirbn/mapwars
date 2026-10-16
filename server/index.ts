@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
 import bcrypt from "bcryptjs";
-import { ABILITIES, BOT_LEVELS, BotDifficulty, ClientMsg, FriendInfo, LobbySummary, MatchResult, ServerMsg, SiteMaps, SiteStats } from "../shared/protocol.js";
+import { ABILITIES, BOT_LEVELS, BotDifficulty, ClientMsg, FriendInfo, LobbySummary, MatchResult, SPAWN_PHASE_MS, ServerMsg, SiteMaps, SiteStats } from "../shared/protocol.js";
 import { MAPS, getMap, mapInfos } from "./mapgen.js";
 import { Match } from "./game.js";
 import * as db from "./db.js";
@@ -93,9 +93,16 @@ function summary(l: Lobby): LobbySummary {
   };
 }
 
+/** Süren maçlar: oyun içindeki ve menüdeki listede "OYUNDA" olarak görünür, katılınamaz. */
+const running = new Map<Match, { info: LobbySummary; startedAt: number }>();
+
+/** Açık lobiler + süren maçlar herkese (maçta olanlar dahil) gönderilir. */
 function broadcastLobbies() {
-  const list = [...lobbies.values()].filter((l) => !l.isPrivate && l.state !== "playing").map(summary);
-  for (const c of clients) if (c.name && !c.match) send(c, { t: "lobbies", lobbies: list });
+  const open = [...lobbies.values()].filter((l) => !l.isPrivate && l.state !== "playing").map(summary);
+  const now = Date.now();
+  const playing = [...running.values()].filter((r) => !r.info.isPrivate).map((r) => ({ ...r.info, playingForMs: now - r.startedAt }));
+  const list = [...open, ...playing];
+  for (const c of clients) if (c.name) send(c, { t: "lobbies", lobbies: list });
 }
 
 function sendLobbyState(l: Lobby) {
@@ -165,6 +172,7 @@ function startMatch(l: Lobby) {
     if (c.guest) c.guestPlayed = true;
   });
   lobbies.delete(l.id);
+  running.set(match, { info: { ...summary(l), state: "playing", players: humans.length, bots, startsInMs: null }, startedAt: Date.now() + SPAWN_PHASE_MS });
   ensureSystemLobbies();
   match.start();
   broadcastLobbies();
@@ -214,6 +222,7 @@ function leaveMatch(c: Client) {
 }
 
 function endMatch(m: Match, humans: Client[]) {
+  running.delete(m);
   for (const c of humans) {
     if (c.match !== m || (!c.user && !c.guest)) continue;
     const result = m.resultFor(c.pid!);
@@ -441,7 +450,8 @@ async function handle(c: Client, msg: ClientMsg) {
       return joinLobby(c, l);
     }
     case "joinLobby": {
-      if (c.match) return;
+      // Maç sırasında başka bir lobiye katılmak: önce bu maçtan çıkılır (ülkeyi bot devralır).
+      if (c.match) leaveMatch(c);
       const l = msg.id ? lobbies.get(msg.id) : [...lobbies.values()].find((x) => x.code === String(msg.code).trim());
       if (!l) return send(c, { t: "error", message: "Lobi bulunamadı." });
       return joinLobby(c, l);
@@ -462,6 +472,9 @@ async function handle(c: Client, msg: ClientMsg) {
       if (c.match && !c.match.ability(c.pid!, msg.id, Number(msg.x) || 0, Number(msg.y) || 0))
         send(c, { t: "error", message: "Bunu şu an yapamazsın (kredi, menzil veya konum)." });
       return;
+    case "ally":
+      if (!["propose", "accept", "reject", "break"].includes(msg.action)) return;
+      return c.match?.ally(c.pid!, Number(msg.target), msg.action);
     case "leaveMatch": {
       if (!c.match) return;
       leaveMatch(c);
@@ -582,5 +595,9 @@ try {
   console.error("MySQL'e bağlanılamadı veya şema eksik (.env ve `npm run db:init`):", (e as Error).message);
   process.exit(1);
 }
+// Beklenmeyen bir hata bütün oyuncuların bağlantısını koparmasın: loglanır, sunucu çalışmaya devam eder.
+process.on("uncaughtException", (e) => console.error("Yakalanmamış hata:", e));
+process.on("unhandledRejection", (e) => console.error("Yakalanmamış promise hatası:", e));
+
 ensureSystemLobbies();
 server.listen(PORT, () => console.log(`Map Wars sunucusu: http://localhost:${PORT}`));

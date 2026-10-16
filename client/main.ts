@@ -1,7 +1,7 @@
 // Arayüz akışı: giriş/kayıt -> menü/lobiler -> bekleme odası -> maç -> zafer ekranı.
 import {
-  ABILITIES, ATTACK_SIZES, BOT_LEVELS, BotDifficulty, AbilityDef, ClientMsg, FriendInfo, LobbySummary, MapInfo, MatchResult, NO_OWNER, PlayerStat,
-  Profile, ServerMsg, TERRAIN_NAMES, Terrain, WIN_LAND_RATIO, abilityCost, isLocked, AIR_SITE_MAX_LVL, airUpgradeCost,
+  ABILITIES, ALLY_REQUEST_MS, ATTACK_SIZES, BOT_LEVELS, BotDifficulty, AbilityDef, ClientMsg, FriendInfo, LobbySummary, MapInfo, MatchResult, NO_OWNER, PlayerStat,
+  Profile, ServerMsg, TERRAIN_NAMES, Terrain, WIN_LAND_RATIO, abilityCost, isLocked, AIR_SITE_MAX_LVL, AIR_RELOAD_MS, airRadius, airUpgradeCost,
 } from "../shared/protocol.js";
 import { MapView, decodeTerrain, drawThumb, fmt } from "./mapview.js";
 
@@ -35,6 +35,8 @@ let matchOver = false;
 let outOfMatch = false;
 /** Haritaya tıklanınca kullanılacak yetenek (şehir/silah). */
 let armed: AbilityDef | null = null;
+/** Benimle ittifaklı oyuncular. */
+let allies = new Set<number>();
 /** Dükkandan açılmış yetenekler (maç başında sunucudan gelir). */
 let myUnlocks: string[] = [];
 let hover: { x: number; y: number } | null = null;
@@ -106,6 +108,12 @@ function onMessage(m: ServerMsg) {
       if (!$("modal").classList.contains("hidden") && $("shop-list")) openShop();
       return;
     }
+    case "notice":
+      toast(m.message);
+      return;
+    case "allyRequest":
+      showAllyRequest(m.from, m.name);
+      return;
     case "error":
       if ($("screen-name").classList.contains("active")) $("name-error").textContent = m.message;
       // Maçını oynamış misafir yeni lobiye girmeye çalışırsa: kayıt çağrısı.
@@ -137,8 +145,11 @@ function onMessage(m: ServerMsg) {
       lobbies = m.lobbies;
       lobbiesAt = Date.now();
       renderMenu();
+      if ($("games-list")) renderGamesList();
       return;
     case "lobby":
+      // Maçın içinden başka bir lobiye katıldıysa oyun ekranı kapatılır.
+      if (view) { view = null; $("victory").classList.add("hidden"); }
       currentLobby = { lobby: m.lobby, members: m.members, at: Date.now() };
       closeModal();
       renderLobbyRoom();
@@ -153,9 +164,16 @@ function onMessage(m: ServerMsg) {
       return;
     case "tick":
       if (!view) return;
+      allies = new Set<number>();
+      for (let k = 0; k < m.alliances.length; k += 2) {
+        const [a, b] = [m.alliances[k], m.alliances[k + 1]];
+        if (a === youId) allies.add(b);
+        else if (b === youId) allies.add(a);
+      }
+      view.allies = allies;
       view.applyChanges(m.changes);
       view.applyTerrain(m.terrainChanges);
-      view.setCities(m.cities, m.turrets, m.airSites);
+      view.setCities(m.cities, m.turrets, m.airSites, 4);
       view.setFlights(m.flights, m.serverNow);
       view.setNaval(m.ports, m.forts, m.ships, m.boats);
       view.setRails(m.rails, m.trains);
@@ -411,12 +429,15 @@ function lobbyCard(el: HTMLElement, l: LobbySummary | undefined, featured = fals
 }
 
 function renderMenu() {
-  const n = lobbies.length;
+  // Menü kartlarında sadece katılınabilir lobiler; süren maçlar "Tüm oyunlar" listesinde.
+  const open = lobbies.filter((l) => l.state !== "playing");
+  const n = open.length;
   const f = n ? ((featuredIdx % n) + n) % n : 0;
-  lobbyCard($("featured"), lobbies[f], true);
-  lobbyCard($("side-1"), n > 1 ? lobbies[(f + 1) % n] : undefined);
-  lobbyCard($("side-2"), n > 2 ? lobbies[(f + 2) % n] : undefined);
-  $("more-count").textContent = n > 3 ? `+${n - 3} DAHA` : "";
+  lobbyCard($("featured"), open[f], true);
+  lobbyCard($("side-1"), n > 1 ? open[(f + 1) % n] : undefined);
+  lobbyCard($("side-2"), n > 2 ? open[(f + 2) % n] : undefined);
+  const playing = lobbies.length - n;
+  $("more-count").textContent = [n > 3 ? `+${n - 3} DAHA` : "", playing ? `${playing} MAÇ SÜRÜYOR` : ""].filter(Boolean).join(" · ");
 }
 
 setInterval(() => {
@@ -427,24 +448,44 @@ setInterval(() => {
   if (currentLobby) renderLobbyTimer();
 }, 250);
 
-$("all-games").addEventListener("click", () => {
-  openModal(`<h2>TÜM OYUNLAR</h2><div class="games-list" id="games-list"></div>
-    <div class="row" style="margin-top:16px"><button class="btn dark" id="m-back">GERİ</button></div>`);
+/** Açık lobiler ve süren maçlar listesi (menüden "Tüm oyunlar", oyun içinden "Lobiler"). */
+function openGamesList() {
+  openModal(`<h2>${view ? "LOBİLER" : "TÜM OYUNLAR"}</h2><div class="games-list" id="games-list"></div>
+    <div class="row" style="margin-top:16px"><button class="btn dark" id="m-back">${view ? "OYUNA DÖN" : "GERİ"}</button></div>`);
+  renderGamesList();
+  $("m-back").addEventListener("click", closeModal);
+}
+
+function renderGamesList() {
   const list = $("games-list");
+  list.innerHTML = "";
   if (!lobbies.length) list.innerHTML = `<p class="muted">Şu an açık oyun yok.</p>`;
-  for (const l of lobbies) {
+  // Önce katılınabilir lobiler (başlamaya en yakın), sonra süren maçlar.
+  const sorted = [...lobbies].sort((a, b) => Number(a.state === "playing") - Number(b.state === "playing"));
+  for (const l of sorted) {
+    const playing = l.state === "playing";
     const row = document.createElement("div");
-    row.className = "game-row";
+    row.className = `game-row${playing ? " playing" : ""}`;
     row.append(thumbCanvas(l.mapId));
     row.insertAdjacentHTML("beforeend", `
       <div><b>${esc(l.name)}</b><br><small class="muted">${esc(l.mapName)} · ${esc(l.mapTag)} · Bot: ${BOT_LEVELS[l.difficulty]?.name ?? ""}</small></div>
       <span class="count">${l.players + l.bots} / ${l.maxPlayers}</span>
-      <button class="btn primary small" data-lobby="${l.id}">${startsIn(l)}</button>`);
-    row.querySelector("button")!.addEventListener("click", () => send({ t: "joinLobby", id: l.id }));
+      ${playing
+        ? `<button class="btn dark small" disabled>OYUNDA · ${clock(l.playingForMs ?? 0)}</button>`
+        : `<button class="btn primary small" data-lobby="${l.id}">${startsIn(l)}</button>`}`);
+    if (!playing) row.querySelector("button")!.addEventListener("click", () => joinFromList(l));
     list.append(row);
   }
-  $("m-back").addEventListener("click", closeModal);
-});
+}
+
+/** Maç sürerken başka lobiye katılmak bu maçtan çıkmak demek; önce onay alınır. */
+function joinFromList(l: LobbySummary) {
+  const p = players.find((x) => x.id === youId);
+  if (view && p?.alive && !matchOver && !confirm("Bu maçtan çıkıp yeni lobiye katılacaksın; ülkeni bot yönetecek. Devam edilsin mi?")) return;
+  send({ t: "joinLobby", id: l.id });
+}
+
+$("all-games").addEventListener("click", openGamesList);
 
 $("btn-create").addEventListener("click", () => {
   openModal(`<h2>LOBİ OLUŞTUR</h2>
@@ -639,6 +680,8 @@ function startMatch(m: Extract<ServerMsg, { t: "matchStart" }>) {
   if (me.guest) guestPlayed = true;
   matchOver = false;
   outOfMatch = false;
+  allies = new Set();
+  $("ally-req").classList.add("hidden");
   armed = null;
   myUnlocks = m.unlocks ?? [];
   hover = null;
@@ -675,6 +718,7 @@ canvas.addEventListener("click", (e) => {
     return arm(null);
   }
   if (view.terrain[t.i] === Terrain.Water) return;
+  if (allies.has(view.owner[t.i])) return toast("Müttefikine saldıramazsın 🤝");
   if (phase === "spawn") send({ t: "spawn", x: t.x, y: t.y });
   else send({ t: "attack", x: t.x, y: t.y, ratio: ATTACK_SIZES[ratioIdx] });
 });
@@ -695,10 +739,10 @@ canvas.addEventListener("mousemove", (e) => {
     + (view.ports.has(t.i) ? `<div>⚓ Liman · savaş gemisi devriyede, trenle kredi getirir</div>` : "")
     + (view.forts.has(t.i) ? `<div>🏰 Savunma kulesi · çemberin içinde işgal yavaş</div>` : "")
     + (view.cities.has(t.i) ? `<div>🏠 Şehir · asker kapasitesi ve artışı</div>` : "")
-    + (site ? `<div>🛡 Batarya Sv.${site.lvl}${site.owner === youId ? ` · yükseltme ${site.lvl >= AIR_SITE_MAX_LVL ? "MAKS" : fmt(airUpgradeCost(site.lvl))}` : ""}</div>` : "");
+    + (site ? `<div>🛡 Batarya Sv.${site.lvl} · ${(AIR_RELOAD_MS[site.lvl] / 1000).toFixed(1)} sn dolum · alan ${airRadius(site.lvl)}${site.owner === youId ? ` · yükseltme ${site.lvl >= AIR_SITE_MAX_LVL ? "MAKS" : fmt(airUpgradeCost(site.lvl))}` : ""}</div>` : "");
   tip.innerHTML = o === NO_OWNER
     ? `<div class="t">Sahipsiz topraklar</div><div class="muted">${terrainName}</div>`
-    : `<div class="t" style="color:${p?.color}">${esc(p?.name ?? "?")}${o === youId ? " (siz)" : ""}</div>
+    : `<div class="t" style="color:${p?.color}">${esc(p?.name ?? "?")}${o === youId ? " (siz)" : ""}${allies.has(o) ? " · 🤝 müttefik" : ""}</div>
        <div>${fmt(p?.troops ?? 0)} askerler · ${p?.tiles ?? 0} kareler${p?.cities ? ` · ${p.cities} şehir` : ""}</div>
        ${defense}<div class="muted">${terrainName}</div>`;
   tip.style.left = `${e.clientX + 16}px`;
@@ -728,10 +772,16 @@ function updateHud() {
   const sorted = [...players].sort((a, b) => b.tiles - a.tiles);
   $("lb-me").textContent = `#${sorted.findIndex((q) => q.id === youId) + 1} sen`;
   const rows = sorted.slice(0, 10);
+  const canAlly = phase === "battle" && p.alive && !matchOver;
   $("lb-body").innerHTML = rows.map((q, i) => `
-    <tr class="${q.id === youId ? "me" : ""} ${q.alive ? "" : "dead"}">
-      <td>${i + 1}</td><td><span class="sw" style="background:${q.color}"></span>${esc(q.name)}</td>
-      <td>${fmt(q.troops)}</td><td>${((q.tiles / landTiles) * 100).toFixed(1)}%</td></tr>`).join("");
+    <tr class="${q.id === youId ? "me" : ""} ${q.alive ? "" : "dead"} ${allies.has(q.id) ? "ally" : ""}">
+      <td>${i + 1}</td><td><span class="sw" style="background:${q.color}"></span>${allies.has(q.id) ? "🤝 " : ""}${esc(q.name)}</td>
+      <td>${fmt(q.troops)}</td><td>${((q.tiles / landTiles) * 100).toFixed(1)}%</td>
+      <td>${canAlly && q.alive && q.id !== youId
+        ? allies.has(q.id)
+          ? `<button class="ally-btn on" data-ally="${q.id}" data-act="break" title="İttifakı boz">🤝</button>`
+          : `<button class="ally-btn" data-ally="${q.id}" data-act="propose" title="İttifak öner">+🤝</button>`
+        : ""}</td></tr>`).join("");
 }
 
 function loop() {
@@ -806,6 +856,10 @@ function leaveToMenu() {
 $("v-lobby").addEventListener("click", leaveToMenu);
 
 // ---------- Oyundan çık ----------
+$("btn-lobbies").addEventListener("click", () => {
+  send({ t: "listLobbies" });
+  openGamesList();
+});
 $("btn-exit").addEventListener("click", () => {
   const p = players.find((x) => x.id === youId);
   // Elendiysen ya da maç bittiyse sormadan çıkılır.
@@ -816,6 +870,35 @@ $("btn-exit").addEventListener("click", () => {
   $("m-stay").addEventListener("click", closeModal);
   $("m-leave").addEventListener("click", leaveToMenu);
 });
+
+// ---------- İttifak ----------
+// Tablo her tick yeniden çizildiği için düğmeler tıklamada değil basışta (pointerdown) dinlenir.
+$("lb-body").addEventListener("pointerdown", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-ally]");
+  if (!b) return;
+  e.preventDefault();
+  const target = Number(b.dataset.ally), act = b.dataset.act as "propose" | "break";
+  const name = players.find((x) => x.id === target)?.name ?? "";
+  if (act === "break" && !confirm(`${name} ile ittifakı bozmak istiyor musun?`)) return;
+  send({ t: "ally", target, action: act });
+});
+
+let allyReqTimer = 0;
+function showAllyRequest(from: number, name: string) {
+  const box = $("ally-req");
+  box.innerHTML = `<b>🤝 ${esc(name)}</b> ittifak öneriyor
+    <div class="row"><button class="btn primary small" id="ally-yes">KABUL</button><button class="btn dark small" id="ally-no">REDDET</button></div>`;
+  box.classList.remove("hidden");
+  const answer = (action: "accept" | "reject") => {
+    send({ t: "ally", target: from, action });
+    box.classList.add("hidden");
+    clearTimeout(allyReqTimer);
+  };
+  $("ally-yes").addEventListener("click", () => answer("accept"));
+  $("ally-no").addEventListener("click", () => answer("reject"));
+  clearTimeout(allyReqTimer);
+  allyReqTimer = window.setTimeout(() => box.classList.add("hidden"), ALLY_REQUEST_MS);
+}
 
 // ---------- Sıralama tablosu: aç/kapa (dar ekranda varsayılan kapalı, tercih hatırlanır) ----------
 function setLeaderboard(open: boolean) {

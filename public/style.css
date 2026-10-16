@@ -155,11 +155,21 @@ body.guest .topbar .gold { display: none; }
 .leaderboard.collapsed #lb-table { display: none; }
 .exit-btn { position: absolute; top: 12px; left: 12px; z-index: 5; width: 40px; height: 40px; border-radius: 8px; border: 2px solid var(--line); background: #0d1220e6; color: var(--text); font-size: 18px; font-weight: 800; }
 .exit-btn:hover { background: var(--red); border-color: #9c3a3f; }
+.lobbies-btn { top: 60px; }
+.lobbies-btn:hover { background: var(--blue); border-color: #2f5fc0; }
+.game-row.playing { opacity: .65; }
+.game-row button:disabled { cursor: not-allowed; }
 .leaderboard table { width: 100%; border-collapse: collapse; }
 .leaderboard th { color: var(--muted); font-size: 10px; text-align: left; font-weight: 600; border-bottom: 1px solid var(--line); }
 .leaderboard td { padding: 3px 2px; }
 .leaderboard tr.me td { color: var(--gold); font-weight: 800; }
 .leaderboard tr.dead td { opacity: .4; text-decoration: line-through; }
+.leaderboard tr.ally td { color: #8fe3a8; }
+.ally-btn { background: #141b2d; border: 1px solid var(--line); color: var(--text); border-radius: 4px; padding: 1px 5px; font-size: 11px; white-space: nowrap; }
+.ally-btn:hover { border-color: var(--green); }
+.ally-btn.on { border-color: var(--green); }
+.ally-req { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); z-index: 6; background: var(--panel); border: 2px solid var(--green); border-radius: 8px; padding: 10px 16px; text-align: center; font-size: 14px; }
+.ally-req .row { margin-top: 8px; }
 .leaderboard .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 .hud { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); width: min(820px, 94vw); background: #0d1220ee; border: 2px solid var(--line); border-radius: 6px; padding: 10px 16px; }
 .hud-row { display: flex; align-items: center; gap: 12px; }
@@ -207,7 +217,7 @@ body.guest .topbar .gold { display: none; }
   .bottombar { grid-template-columns: repeat(2, 1fr); }
   .leaderboard { width: 200px; font-size: 11px; }
   /* Üst sıra: ✕ ve sıralama; şerit onların altında, saat sağda şeridin altında. */
-  .banner { top: 62px; left: 12px; right: 12px; transform: none; width: auto; font-size: 12px; }
+  .banner { top: 62px; left: 60px; right: 12px; transform: none; width: auto; font-size: 12px; }
   .clock { bottom: auto; top: 112px; right: 12px; padding: 4px 12px; }
   .clock b { font-size: 20px; }
   .stats { grid-template-columns: repeat(2, 1fr); }

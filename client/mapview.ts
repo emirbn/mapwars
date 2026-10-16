@@ -1,7 +1,7 @@
 // Piksel ızgara haritasını canvas'a çizer: dokulu arazi, sahiplik, sınırlar, binalar, gemiler, raylar, zoom/pan.
-import { Boat, Flight, NO_OWNER, PlayerStat, Ship, StrikeEvent, Terrain, Train, abilityDef } from "../shared/protocol.js";
+import { AIR_RELOAD_MS, airRadius, Boat, Flight, NO_OWNER, PlayerStat, Ship, StrikeEvent, Terrain, Train, abilityDef } from "../shared/protocol.js";
 
-const AIR_RADIUS = abilityDef("air").radius!;
+
 const PORT_ZONE = abilityDef("port").radius!;
 const FORT_RADIUS = abilityDef("fort").radius!;
 const FLIGHT_ICON: Record<string, string> = { missile: "🚀", nuke: "☢", mega: "☢", hydrogen: "☢" };
@@ -120,13 +120,16 @@ export class MapView {
   private ownerLayer: Layer;
   private colors = new Map<number, [number, number, number]>();
   players: PlayerStat[] = [];
+  /** Oyuncunun müttefikleri: haritada isimlerinin başında 🤝 görünür. */
+  allies = new Set<number>();
   youId = 0;
   /** kare indeksi -> sahip */
   cities = new Map<number, number>();
   turrets = new Map<number, number>();
   ports = new Map<number, number>();
   forts = new Map<number, number>();
-  airSites = new Map<number, { owner: number; lvl: number }>();
+  /** readyAt: performance.now() zamanında dolumu biter (0 = dolu). */
+  airSites = new Map<number, { owner: number; lvl: number; readyAt: number }>();
   private flights: Flight[] = [];
   private ships: Ship[] = [];
   private boats: Boat[] = [];
@@ -212,9 +215,14 @@ export class MapView {
     this.clockOffset = serverNow - Date.now();
   }
 
-  setCities(flat: number[], turrets: number[] = [], airSites: number[] = []) {
+  /** airSites: [kare, sahip, seviye, (dolumaKalanMs), ...]; `airStride` 4 ise dolum süresi de gelir. */
+  setCities(flat: number[], turrets: number[] = [], airSites: number[] = [], airStride = 3) {
     this.airSites.clear();
-    for (let k = 0; k < airSites.length; k += 3) this.airSites.set(airSites[k], { owner: airSites[k + 1], lvl: airSites[k + 2] });
+    const now = performance.now();
+    for (let k = 0; k < airSites.length; k += airStride) {
+      const left = airStride > 3 ? airSites[k + 3] : 0;
+      this.airSites.set(airSites[k], { owner: airSites[k + 1], lvl: airSites[k + 2], readyAt: left ? now + left : 0 });
+    }
     this.cities.clear();
     for (let k = 0; k < flat.length; k += 2) this.cities.set(flat[k], flat[k + 1]);
     this.turrets.clear();
@@ -452,7 +460,7 @@ export class MapView {
     ctx.setLineDash([8, 6]);
     for (const [i, s] of this.airSites) {
       const mine = s.owner === this.youId;
-      circle(i, AIR_RADIUS);
+      circle(i, airRadius(s.lvl));
       if (mine) {
         ctx.fillStyle = "rgba(90,160,255,.07)";
         ctx.fill();
@@ -531,6 +539,7 @@ export class MapView {
       ...[...this.turrets].map(([i, o]) => [i, o, "💥", 0] as const),
       ...[...this.airSites].map(([i, s]) => [i, s.owner, "🛡", s.lvl] as const),
     ];
+    const now = performance.now();
     for (const [i, o, icon, lvl] of all) {
       const cx = this.sx(i % this.w), cy = this.sy((i / this.w) | 0);
       ctx.beginPath();
@@ -547,6 +556,17 @@ export class MapView {
         ctx.font = `700 ${size * 0.42}px Montserrat, sans-serif`;
         ctx.fillStyle = "#f2c96d";
         ctx.fillText(String(lvl), cx + size * 0.48, cy - size * 0.42);
+      }
+      // Hava savunması dolum çubuğu: dolarken mavi çubuk ilerler, doluyken görünmez.
+      const site = icon === "🛡" ? this.airSites.get(i) : undefined;
+      if (site && site.readyAt > now) {
+        const total = AIR_RELOAD_MS[site.lvl] || 5000;
+        const k = 1 - Math.min(1, (site.readyAt - now) / total);
+        const bw = size * 1.1, bh = Math.max(3, size * 0.14), bx = cx - bw / 2, by = cy + size * 0.62;
+        ctx.fillStyle = "rgba(0,0,0,.7)";
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.fillStyle = "#7cc4ff";
+        ctx.fillRect(bx, by, bw * k, bh);
       }
     }
   }
@@ -819,8 +839,9 @@ export class MapView {
       ctx.lineWidth = Math.max(3, size * 0.12);
       ctx.strokeStyle = "rgba(0,0,0,.55)";
       ctx.fillStyle = p.id === this.youId ? "#fff3a8" : "#fff";
-      ctx.strokeText(p.name, cx, cy - size * 0.55);
-      ctx.fillText(p.name, cx, cy - size * 0.55);
+      const label = this.allies.has(p.id) ? `🤝 ${p.name}` : p.name;
+      ctx.strokeText(label, cx, cy - size * 0.55);
+      ctx.fillText(label, cx, cy - size * 0.55);
       ctx.font = `700 ${size * 0.75}px Montserrat, sans-serif`;
       const t = `⚔ ${fmt(p.troops)}`;
       ctx.strokeText(t, cx, cy + size * 0.45);
