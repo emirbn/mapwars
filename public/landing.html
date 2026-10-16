@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Map Wars — Tarayıcıda çok oyunculu harita fetih oyunu</title>
+  <meta name="description" content="Map Wars: dünya haritasında ülkeni büyüt, gemiyle çıkarma yap, nükleer at, rakiplerini sil. Ücretsiz, tarayıcıda, indirme yok." />
+  <meta name="theme-color" content="#0a0d16" />
+  <meta property="og:title" content="Map Wars" />
+  <meta property="og:description" content="Haritayı fethet. Tarayıcıda, ücretsiz, çok oyunculu." />
+  <meta property="og:image" content="/img/mac.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Montserrat:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="landing.css" />
+  <!-- JS varsa kaydırınca beliren öğeler başta gizlenir; JS yoksa her şey görünür kalır. -->
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <!-- Üst menü -->
+  <header class="nav" id="nav">
+    <div class="wrap nav-in">
+      <a class="logo nav-logo" href="#top" aria-label="Map Wars ana sayfa">MAP WARS</a>
+      <nav class="nav-links" aria-label="Bölümler">
+        <a href="#nasil">Nasıl oynanır</a>
+        <a href="#ozellikler">Özellikler</a>
+        <a href="#haritalar">Haritalar</a>
+        <a href="#siralama">Sıralama</a>
+        <a href="#sss">SSS</a>
+      </nav>
+      <button class="btn ghost small" type="button" data-auth="login">GİRİŞ</button>
+      <button class="btn gold small" type="button" data-play>OYNA</button>
+    </div>
+  </header>
+
+  <!-- 1. Hero: arkada canlı harita demosu -->
+  <section class="hero" id="top">
+    <canvas id="demo" class="demo" aria-hidden="true"></canvas>
+    <div class="hero-shade"></div>
+    <div class="wrap hero-in">
+      <p class="eyebrow"><span class="live-dot"></span> <span id="hero-online">Sunucu açık</span></p>
+      <h1 class="logo hero-logo">MAP WARS</h1>
+      <p class="hero-sub">Dünya haritasında bir noktadan başla, sınırlarını büyüt, gemiyle okyanus aş, füzeyle rakibini durdur.
+        Haritanın <b>%80'ini</b> ilk alan kazanır.</p>
+      <div class="hero-cta">
+        <button class="btn gold huge" type="button" data-play>HEMEN OYNA</button>
+        <button class="btn dark" type="button" data-guest>Misafir olarak dene</button>
+      </div>
+      <p class="hero-note">Ücretsiz · İndirme yok · Tarayıcıda ve mobilde çalışır</p>
+    </div>
+    <a class="scroll-hint" href="#nasil" aria-label="Aşağı kaydır">▾</a>
+  </section>
+
+  <main>
+    <!-- 2. Nasıl oynanır -->
+    <section class="section" id="nasil">
+      <div class="wrap">
+        <h2 class="title reveal">NASIL OYNANIR?</h2>
+        <p class="lead reveal">Üç adımda savaşa gir. Kurallar bir dakikada öğrenilir, ustalaşmak ise başka iş.</p>
+        <ol class="steps">
+          <li class="step reveal">
+            <span class="step-no">1</span>
+            <img src="img/menu.png" alt="Lobi seçim ekranı" loading="lazy" width="1400" height="860" />
+            <h3>Lobiye katıl</h3>
+            <p>Açık bir lobiye gir ya da kendi lobini kur: haritayı, oyuncu sayısını ve bot zorluğunu sen seç. Arkadaşlarını kodla çağır.</p>
+          </li>
+          <li class="step reveal">
+            <span class="step-no">2</span>
+            <img src="img/mac.png" alt="Maç içi harita ve yetenek çubuğu" loading="lazy" width="1400" height="860" />
+            <h3>Yerini seç, yayıl</h3>
+            <p>İlk 10 saniyede başlangıç noktana tıkla. Sonra komşu topraklara tıklayarak askerlerini gönder; saldırı boyutunu 1–5 tuşlarıyla ayarla.</p>
+          </li>
+          <li class="step reveal">
+            <span class="step-no">3</span>
+            <img src="img/zafer.png" alt="Zafer ekranı" loading="lazy" width="1400" height="860" />
+            <h3>Haritayı fethet</h3>
+            <p>Şehir kur, limanla denizi aş, nükleerle cepheyi yar. Haritanın %80'ini alan kazanır; ilk üçe kalanlar para kazanır.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- 3. Özellikler -->
+    <section class="section alt" id="ozellikler">
+      <div class="wrap">
+        <h2 class="title reveal">CEPHANELİK</h2>
+        <p class="lead reveal">Sadece tıklayıp yayılmak yok: her maç bir strateji oyunu.</p>
+        <div class="features">
+          <article class="card reveal">
+            <div class="card-ico">⚓ ⛵</div>
+            <h3>Liman ve gemiyle çıkarma</h3>
+            <p>Kıyıya liman kur, karadan ulaşamadığın kıtaya tıkla: askerlerin gemiyle okyanusu aşar. Limanın etrafında savaş gemisi devriye gezer ve düşman nakliyesini batırır.</p>
+          </article>
+          <article class="card reveal">
+            <div class="card-ico">☢ 🛡</div>
+            <h3>Nükleerler ve hava savunması</h3>
+            <p>Füzeden hidrojen bombasına dört silah; vurulan yer bağımsız çayırlığa döner, duvarlar yıkılır. Hava savunması bataryaları gelen füzeleri havada düşürür.</p>
+          </article>
+          <article class="card reveal">
+            <div class="card-ico">🚂 🏠</div>
+            <h3>Demiryolu ve tren</h3>
+            <p>Yakın şehir ve limanlar raylarla otomatik bağlanır. Trenler limandan şehirlere kredi taşır; ağın büyüdükçe gelirin artar.</p>
+          </article>
+          <article class="card reveal">
+            <div class="card-ico">🏰 🧱</div>
+            <h3>Savunma kulesi ve duvar</h3>
+            <p>Kulenin çemberinde düşman çok yavaş ve pahalı ilerler. Duvar bütün sınırlarını kaplar; her seviye saldırıyı biraz daha zorlaştırır.</p>
+          </article>
+          <article class="card reveal">
+            <div class="card-ico">🤖</div>
+            <h3>Dört bot zorluğu</h3>
+            <ul class="levels" id="bot-levels"></ul>
+          </article>
+          <article class="card reveal">
+            <div class="card-ico">🌍 💵</div>
+            <h3>Gerçek haritalar, kalıcı ilerleme</h3>
+            <p>Dünya, Avrupa, Avrasya, ABD ve Afrika gerçek kıyılarla; üstüne el yapımı kıtalar. Kazandığın parayla dükkandan yeni silahlar aç.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Harita galerisi -->
+    <section class="section" id="haritalar">
+      <div class="wrap">
+        <h2 class="title reveal">HARİTALAR</h2>
+        <p class="lead reveal">Gerçek dünya kıyılarından prosedürel kıtalara: her harita farklı bir savaş.</p>
+        <div class="gallery" id="gallery" aria-live="polite">
+          <p class="muted">Haritalar yükleniyor...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Canlı istatistikler -->
+    <section class="section alt" id="siralama">
+      <div class="wrap">
+        <h2 class="title reveal">CANLI İSTATİSTİKLER</h2>
+        <div class="counters reveal">
+          <div class="counter"><b data-count="players">–</b><small>KAYITLI KOMUTAN</small></div>
+          <div class="counter"><b data-count="matches">–</b><small>OYNANAN MAÇ</small></div>
+          <div class="counter"><b data-count="online">–</b><small>ŞU AN ÇEVRİMİÇİ</small></div>
+        </div>
+        <div class="board reveal">
+          <h3>🏆 En iyi 10</h3>
+          <table>
+            <thead><tr><th>#</th><th>KOMUTAN</th><th>ZAFER</th><th>MAÇ</th><th>PARA</th></tr></thead>
+            <tbody id="top-body"><tr><td colspan="5" class="muted">Yükleniyor...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. SSS -->
+    <section class="section" id="sss">
+      <div class="wrap narrow">
+        <h2 class="title reveal">SIKÇA SORULANLAR</h2>
+        <div class="faq">
+          <details class="reveal">
+            <summary>Map Wars ücretsiz mi?</summary>
+            <p>Evet. Oyun tamamen ücretsiz ve tarayıcıda çalışır; indirme veya kurulum yok. Dükkandaki eşyalar sadece maç kazanarak elde edilen oyun parasıyla açılır.</p>
+          </details>
+          <details class="reveal">
+            <summary>Hesap açmak zorunda mıyım?</summary>
+            <p>Hayır. "Misafir olarak dene" ile hesapsız bir maç oynayabilirsin. Kazandığın parayı, istatistiklerini ve arkadaş listeni saklamak için ücretsiz kayıt olman yeterli.</p>
+          </details>
+          <details class="reveal">
+            <summary>Tek başıma oynayabilir miyim?</summary>
+            <p>Evet. Hazır lobiler boş yerleri botlarla doldurur. Kendi lobini kurup Kolay'dan Çok Zor'a kadar bot zorluğunu seçebilirsin.</p>
+          </details>
+          <details class="reveal">
+            <summary>Nasıl kazanırım?</summary>
+            <p>Haritanın kara alanının %80'ini ele geçiren kazanır. Süre dolarsa en çok toprağa sahip olan oyuncu birinci olur. İlk üçe kalanlar para ödülü alır.</p>
+          </details>
+          <details class="reveal">
+            <summary>Okyanusu nasıl geçerim?</summary>
+            <p>Kıyıdaki kendi toprağına bir liman (P) kur. Ardından karadan ulaşamadığın bir kıyıya tıkla; askerlerin nakliye gemisiyle yola çıkar. Düşman limanlarının devriye alanından uzak dur!</p>
+          </details>
+          <details class="reveal">
+            <summary>Mobilde oynanır mı?</summary>
+            <p>Evet, dokunmatik ekranlarda da çalışır. En rahat deneyim için yatay ekran ve fare/klavye öneriyoruz (yetenekler için kısayol tuşları var).</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Son çağrı -->
+    <section class="final">
+      <div class="wrap">
+        <h2 class="logo final-logo reveal">HARİTA SENİ BEKLİYOR</h2>
+        <div class="hero-cta reveal">
+          <button class="btn gold huge" type="button" data-play>HEMEN OYNA</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-in">
+      <span class="logo">MAP WARS</span>
+      <nav aria-label="Alt menü">
+        <a href="/oyna">Oyuna git</a>
+        <a href="#nasil">Nasıl oynanır</a>
+        <a href="#sss">SSS</a>
+      </nav>
+      <small class="muted">© <span id="year"></span> Map Wars · Tarayıcıda çok oyunculu harita fetih oyunu · <a href="https://basaran.dev" target="_blank" rel="noopener">Emir Başaran</a> ile yapıldı</small>
+    </div>
+  </footer>
+
+  <!-- Giriş / kayıt modalı (ayrı bir giriş sayfası yok) -->
+  <dialog id="auth" class="auth" aria-labelledby="auth-title">
+    <button class="close" type="button" data-close aria-label="Kapat">✕</button>
+    <h2 id="auth-title">SAVAŞA KATIL</h2>
+    <div class="auth-tabs" role="tablist">
+      <button type="button" role="tab" id="tab-register" class="on" aria-selected="true">KAYIT OL</button>
+      <button type="button" role="tab" id="tab-login" aria-selected="false">GİRİŞ YAP</button>
+    </div>
+    <form id="register-form" class="auth-form">
+      <input name="name" maxlength="16" placeholder="Kullanıcı adı (3-16)" autocomplete="username" required />
+      <input name="email" type="email" maxlength="254" placeholder="E-posta" autocomplete="email" required />
+      <input name="password" type="password" minlength="6" maxlength="72" placeholder="Şifre (en az 6)" autocomplete="new-password" required />
+      <button class="btn gold" type="submit">KAYIT OL VE OYNA</button>
+    </form>
+    <form id="login-form" class="auth-form" hidden>
+      <input name="login" placeholder="Kullanıcı adı veya e-posta" autocomplete="username" required />
+      <input name="password" type="password" placeholder="Şifre" autocomplete="current-password" required />
+      <button class="btn gold" type="submit">GİRİŞ YAP VE OYNA</button>
+    </form>
+    <p id="auth-error" class="error" role="alert"></p>
+    <div class="or"><span>veya</span></div>
+    <button class="btn dark wide" type="button" data-guest>MİSAFİR OLARAK OYNA</button>
+    <p class="muted tiny">Misafirler hesapsız tek maç oynar; para ve istatistik kaydedilmez.</p>
+  </dialog>
+
+  <script type="module" src="landing.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "name": "map-wars",
+  "version": "0.1.0",
+  "description": "Tarayıcıda çok oyunculu piksel harita fetih oyunu (prototip)",
+  "scripts": {
+    "build": "esbuild client/main.ts --bundle --format=esm --outfile=public/app.js --sourcemap && esbuild client/landing.ts --bundle --format=esm --minify --outfile=public/landing.js --sourcemap",
+    "start": "npm run build && tsx server/index.ts",
+    "dev": "npm start",
+    "typecheck": "tsc",
+    "db:init": "tsx server/dbinit.ts",
+    "build:server": "esbuild server/index.ts server/dbinit.ts --bundle --platform=node --format=esm --packages=external --outdir=dist"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "mysql2": "^3.24.6",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^26.6.5",
+    "@types/topojson-client": "^3.1.5",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "private": true,
+  "type": "module"
+}

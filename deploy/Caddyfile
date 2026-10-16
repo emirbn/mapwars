@@ -1,0 +1,9 @@
+# Caddy alan adı için Let's Encrypt sertifikasını kendisi alır ve yeniler; WebSocket'i (/ws) de otomatik taşır.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}
+
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

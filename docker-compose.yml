@@ -1,0 +1,58 @@
+# Üretim: MySQL + oyun sunucusu + Caddy (otomatik HTTPS, WebSocket).
+# Ayarlar aynı klasördeki .env dosyasından okunur (örnek: .env.production.example).
+#   docker compose up -d --build     başlat / güncelle
+#   docker compose logs -f app       oyun sunucusu logları
+name: mapwars
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD gerekli}
+      MYSQL_DATABASE: ${DB_NAME:-mapwars}
+      MYSQL_USER: ${DB_USER:-mapwars}
+      MYSQL_PASSWORD: ${DB_PASS:?DB_PASS gerekli}
+    volumes:
+      - db-data:/var/lib/mysql
+    # MySQL dışarıya açılmaz; sadece oyun sunucusu iç ağdan bağlanır.
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: ${DB_USER:-mapwars}
+      DB_PASS: ${DB_PASS}
+      DB_NAME: ${DB_NAME:-mapwars}
+      PORT: 3000
+    depends_on:
+      db:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN gerekli}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

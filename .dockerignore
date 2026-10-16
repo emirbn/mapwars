@@ -1,0 +1,15 @@
+node_modules
+dist
+data
+backups
+.env
+.env.*
+!.env.production.example
+.git
+.claude
+Archive.zip
+docs
+public/app.js
+public/app.js.map
+public/landing.js
+public/landing.js.map

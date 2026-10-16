@@ -1,0 +1,18 @@
+# Bağımlılıklar ve derleme çıktıları (sunucuda yeniden üretilir)
+node_modules/
+dist/
+public/app.js
+public/app.js.map
+public/landing.js
+public/landing.js.map
+
+# Şifreler ve yerel veriler
+.env
+backups/
+data/
+
+# Sistem / editör dosyaları
+.DS_Store
+.claude/
+Archive.zip
+*.tar.gz

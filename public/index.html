@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Map Wars</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Montserrat:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 1. Kullanıcı adı -->
+  <section id="screen-name" class="screen active">
+    <div class="name-box">
+      <h1 class="logo big">MAP WARS</h1>
+      <p class="muted">Haritayı fethetmeye hazır mısın, komutan?</p>
+      <div class="auth-tabs">
+        <button class="btn small on" id="tab-login" type="button">GİRİŞ YAP</button>
+        <button class="btn small" id="tab-register" type="button">KAYIT OL</button>
+      </div>
+      <form id="login-form" class="auth-form">
+        <input name="login" placeholder="Kullanıcı adı veya e-posta" autocomplete="username" required />
+        <input name="password" type="password" placeholder="Şifre" autocomplete="current-password" required />
+        <button class="btn primary" type="submit">OYUNA GİR</button>
+      </form>
+      <form id="register-form" class="auth-form hidden">
+        <input name="name" maxlength="16" placeholder="Kullanıcı adı (3-16)" autocomplete="username" required />
+        <input name="email" type="email" maxlength="254" placeholder="E-posta" autocomplete="email" required />
+        <input name="password" type="password" minlength="6" maxlength="72" placeholder="Şifre (en az 6)" autocomplete="new-password" required />
+        <button class="btn primary" type="submit">KAYIT OL VE GİR</button>
+      </form>
+      <p id="name-error" class="error"></p>
+      <div class="or"><span>veya</span></div>
+      <button class="btn dark guest-btn" id="btn-guest" type="button">MİSAFİR OLARAK OYNA</button>
+      <p class="muted small-note">Hesapsız tek maç · para ve istatistik kaydedilmez · <a href="/" target="_top">Map Wars nedir?</a></p>
+    </div>
+  </section>
+
+  <!-- 2. Ana menü -->
+  <section id="screen-menu" class="screen">
+    <header class="topbar">
+      <span class="clan">Klan Etiketi</span>
+      <button class="btn ghost small" data-soon="Klanlar">+ Ekle</button>
+      <span id="me-name" class="me-name"></span>
+      <button class="btn dark small" id="btn-profile">PROFİL</button>
+      <button class="btn dark small" id="btn-friends">ARKADAŞLAR <span id="friends-badge" class="badge hidden"></span></button>
+      <button class="btn primary small guest-only" id="btn-guest-register">KAYIT OL · PARANI SAKLA</button>
+      <button class="btn ghost small" id="btn-logout">ÇIKIŞ</button>
+      <span class="gold"><span class="cash">💵</span> <span id="me-gold">0</span></span>
+      <span class="logo">MAP WARS</span>
+    </header>
+    <main class="menu-grid">
+      <div id="featured" class="lobby-card featured"></div>
+      <div class="side">
+        <div id="side-1" class="lobby-card"></div>
+        <div id="side-2" class="lobby-card"></div>
+        <button id="all-games" class="btn dark all-games">TÜM OYUNLARI GÖR<small id="more-count"></small></button>
+      </div>
+    </main>
+    <footer class="bottombar">
+      <button class="btn red" id="btn-shop">DÜKKAN</button>
+      <button class="btn dark" id="btn-create">LOBİ OLUŞTUR</button>
+      <button class="btn dark" id="btn-join">LOBİYE KATIL</button>
+      <button class="btn purple" id="btn-ranked">Sıralandı</button>
+    </footer>
+  </section>
+
+  <!-- 3. Lobi bekleme odası -->
+  <section id="screen-lobby" class="screen">
+    <div class="panel lobby-room">
+      <canvas id="lobby-thumb" class="thumb"></canvas>
+      <h2 id="lobby-title"></h2>
+      <p id="lobby-sub" class="muted"></p>
+      <div class="code-row">Lobi kodu: <b id="lobby-code"></b></div>
+      <ul id="lobby-members"></ul>
+      <p id="lobby-timer" class="timer"></p>
+      <div class="row">
+        <button class="btn dark" id="btn-leave">AYRIL</button>
+        <button class="btn primary" id="btn-start">ŞİMDİ BAŞLAT</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Harita hazırlanıyor -->
+  <section id="screen-loading" class="screen">
+    <h1 class="logo big">HARİTA HAZIRLANIYOR</h1>
+    <p class="muted" id="loading-sub">Komutanlar geliyor...</p>
+  </section>
+
+  <!-- 5. Maç -->
+  <section id="screen-game" class="screen">
+    <canvas id="map"></canvas>
+    <div id="banner" class="banner"><div id="land-bar" class="land-bar"></div><span id="banner-text"></span></div>
+    <button id="btn-exit" class="exit-btn" title="Oyundan çık">✕</button>
+    <div id="leaderboard" class="leaderboard">
+      <button id="lb-toggle" class="lb-head" aria-expanded="true">
+        <h4>Sıralama</h4><span id="lb-me" class="lb-me"></span><span class="chev">▾</span>
+      </button>
+      <table id="lb-table"><thead><tr><th>#</th><th>AD</th><th>ASKER</th><th>TOPRAK</th></tr></thead><tbody id="lb-body"></tbody></table>
+    </div>
+    <div id="abilities" class="abilities"></div>
+    <div class="hud">
+      <div class="hud-row">
+        <span class="troops">⚔ <b id="hud-troops">0</b></span>
+        <div class="bar"><div id="hud-troop-bar"></div></div>
+        <span class="muted" id="hud-max">/ 5.00K</span>
+        <span class="coin">🪙 <b id="hud-gold">0</b></span>
+      </div>
+      <div class="hud-row small">
+        <span class="green" id="hud-rate">+10 / saniye</span>
+      </div>
+      <div class="hud-row small">
+        <span class="muted">Saldırı Boyutu</span>
+        <div id="sizes" class="sizes"></div>
+        <span id="hud-send">0 askerler</span>
+      </div>
+    </div>
+    <div class="clock"><b id="clock">0:00</b><small id="clock-sub">BAŞLIYOR</small></div>
+    <div id="tooltip" class="tooltip hidden"></div>
+    <div class="hint muted">Tıkla: saldır · 1-5: saldırı boyutu · C/P/S/D/H/R/T/F/N/M/B: yetenekler · Denizaşırı tıkla: gemiyle çıkarma · Esc: iptal · Tekerlek: yakınlaş · Sağ tık sürükle: kaydır</div>
+  </section>
+
+  <!-- Modallar -->
+  <div id="modal" class="modal hidden"><div class="modal-box" id="modal-box"></div></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Zafer ekranı -->
+  <div id="victory" class="victory hidden">
+    <h1 id="v-title" class="logo huge">ZAFER</h1>
+    <p id="v-sub" class="pill"></p>
+    <div class="stats">
+      <div class="stat"><span>🛡</span><b id="v-place"></b><small>SIRA</small></div>
+      <div class="stat"><span>🏠</span><b id="v-land"></b><small>ZİRVE TOPRAKLAR</small></div>
+      <div class="stat"><span>⚔</span><b id="v-troops"></b><small>MAKS. ASKER</small></div>
+      <div class="stat"><span>💀</span><b id="v-nations"></b><small>ELE GEÇİRİLEN ULUS</small></div>
+    </div>
+    <p class="reward">💵 <b id="v-gold"></b></p>
+    <p class="muted" id="v-gold-note"></p>
+    <!-- Misafire maç sonu kayıt çağrısı -->
+    <div id="v-guest" class="guest-cta hidden">
+      <b>Kaydını oluştur, paranı sakla!</b>
+      <p id="v-guest-text"></p>
+      <button class="btn primary" id="v-register">ÜCRETSİZ KAYIT OL</button>
+    </div>
+    <div class="row">
+      <button class="btn blue" id="v-watch">İZLEMEYE DEVAM</button>
+      <button class="btn red" id="v-lobby">LOBİYE DÖN</button>
+    </div>
+    <div id="confetti"></div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
