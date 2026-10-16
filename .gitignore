@@ -16,3 +16,6 @@ data/
 .claude/
 Archive.zip
 *.tar.gz
+
+# Loglar
+*.log
