@@ -1,11 +1,14 @@
 // HTTP (statik dosyalar) + WebSocket sunucusu: kullanıcılar, lobiler ve maçlar.
 import { IncomingMessage, ServerResponse, createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { execSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
 import { extname, join, normalize } from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
 import bcrypt from "bcryptjs";
-import { ABILITIES, BOT_LEVELS, BotDifficulty, ClientMsg, FriendInfo, LobbySummary, MatchResult, SPAWN_PHASE_MS, ServerMsg, SiteMaps, SiteStats } from "../shared/protocol.js";
+import { ABILITIES, BOT_LEVELS, BotDifficulty, ClientMsg, FriendInfo, LobbySummary, MatchResult, PROTOCOL_VERSION, SPAWN_PHASE_MS, ServerMsg, SiteMaps, SiteStats } from "../shared/protocol.js";
 import { MAPS, getMap, mapInfos } from "./mapgen.js";
 import { Match } from "./game.js";
 import * as db from "./db.js";
@@ -300,7 +303,7 @@ function guestLogin(c: Client) {
   c.guest = true;
   c.guestPlayed = false;
   c.name = name;
-  send(c, { t: "welcome", name, token: "", guest: true, unlocks: [], gold: 0, rr: 0, maps: mapInfos(), thumbs: thumbs() });
+  send(c, { t: "welcome", protocol: PROTOCOL_VERSION, name, token: "", guest: true, unlocks: [], gold: 0, rr: 0, maps: mapInfos(), thumbs: thumbs() });
   broadcastLobbies();
 }
 
@@ -337,7 +340,7 @@ async function loginAs(c: Client, u: db.UserRow, token: string) {
   c.token = token;
   c.unlocks = unlocks;
   online.set(u.id, c);
-  send(c, { t: "welcome", name: u.username, token, unlocks, gold: u.gold, rr: u.rr, maps: mapInfos(), thumbs: thumbs() });
+  send(c, { t: "welcome", protocol: PROTOCOL_VERSION, name: u.username, token, unlocks, gold: u.gold, rr: u.rr, maps: mapInfos(), thumbs: thumbs() });
   broadcastLobbies();
   void notifyFriends(u.id);
 }
@@ -519,6 +522,23 @@ const MIME: Record<string, string> = {
 /** Temiz adresler: "/" tanıtım sayfası, "/oyna" doğrudan oyun (CrazyGames/YouTube Playables gömmesi için). */
 const ROUTES: Record<string, string> = { "/": "/landing.html", "/oyna": "/index.html" };
 
+/**
+ * Yayındaki sürüm bilgisi (https://mapwars.online/version): güncellemeden sonra sunucunun gerçekten yeni
+ * kodla yeniden başladığını doğrulamak için. `assets`, derlenmiş istemci dosyalarının özetidir; HTML'deki
+ * app.js/style.css adreslerine ?v= olarak eklenir ki tarayıcı ve hosting önbelleği eski dosyayı vermesin.
+ */
+const VERSION = (() => {
+  let commit = process.env.APP_COMMIT ?? "";
+  try { commit ||= readFileSync(join(db.ROOT, "dist", "commit.txt"), "utf8").trim(); } catch {}
+  try { commit ||= execSync("git rev-parse --short HEAD", { cwd: db.ROOT, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch {}
+  const h = createHash("sha1");
+  for (const f of ["app.js", "style.css", "landing.js", "landing.css"]) {
+    try { h.update(readFileSync(join(PUBLIC, f))); } catch {}
+  }
+  return { commit: commit || "bilinmiyor", protocol: PROTOCOL_VERSION, assets: h.digest("hex").slice(0, 10), startedAt: new Date().toISOString() };
+})();
+const VERSIONED = /(src|href)="(app\.js|style\.css|landing\.js|landing\.css)"/g;
+
 /** JSON yanıtı; istemci destekliyorsa gzip'lenir (arazi verisi çok iyi sıkışır). `gz` önceden sıkıştırılmış hâli. */
 function sendJson(req: IncomingMessage, res: ServerResponse, raw: string, maxAge: number, gz?: Buffer) {
   const gzip = /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""));
@@ -557,6 +577,7 @@ const server = createServer(async (req, res) => {
       return sendJson(req, res, m.raw, 3600, m.gz);
     }
     if (url.pathname === "/api/stats") return sendJson(req, res, JSON.stringify(await siteStats()), 30);
+    if (url.pathname === "/version") return sendJson(req, res, JSON.stringify(VERSION), 0);
   } catch (e) {
     console.error("API hatası:", e);
     return res.writeHead(500, { "content-type": "application/json" }).end('{"error":"sunucu"}');
@@ -567,8 +588,14 @@ const server = createServer(async (req, res) => {
   }
   const path = normalize(ROUTES[url.pathname] ?? url.pathname).replace(/^(\.\.[/\\])+/, "");
   try {
-    const body = await readFile(join(PUBLIC, path));
-    res.writeHead(200, { "content-type": MIME[extname(path)] ?? "application/octet-stream" });
+    let body: Buffer | string = await readFile(join(PUBLIC, path));
+    // HTML'deki oyun dosyalarına sürüm eklenir; her yayında adres değiştiği için eski dosya önbellekten gelmez.
+    if (extname(path) === ".html") body = body.toString("utf8").replace(VERSIONED, `$1="$2?v=${VERSION.assets}"`);
+    res.writeHead(200, {
+      "content-type": MIME[extname(path)] ?? "application/octet-stream",
+      // Tarayıcı ve araya giren önbellekler (LiteSpeed, Cloudflare) her seferinde sunucuya sorsun.
+      "cache-control": "no-cache",
+    });
     res.end(body);
   } catch {
     res.writeHead(404).end("Bulunamadı");

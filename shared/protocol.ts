@@ -1,5 +1,11 @@
 // İstemci ile sunucu arasındaki mesaj tipleri ve ortak sabitler.
 
+/**
+ * İstemci–sunucu mesaj biçiminin sürümü. Mesajlara alan eklendiğinde/değiştiğinde artırılır; istemci
+ * sunucuyla uyuşmazsa uyarı gösterir (ör. cPanel'de app.js yenilendi ama sunucu yeniden başlamadı).
+ */
+export const PROTOCOL_VERSION = 3;
+
 export const TICK_MS = 100;
 export const SPAWN_PHASE_MS = 10_000;
 export const MATCH_LIMIT_MS = 10 * 60_000;
@@ -406,6 +412,8 @@ export type ClientMsg =
 export type ServerMsg =
   | {
       t: "welcome";
+      /** Sunucunun PROTOCOL_VERSION'ı (eski sunucularda yok). */
+      protocol?: number;
       name: string;
       /** Oturum token'ı; istemci saklar ve yeniden bağlanınca "resume" ile gönderir. Misafirde boş. */
       token: string;

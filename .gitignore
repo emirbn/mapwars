@@ -19,3 +19,6 @@ Archive.zip
 
 # Loglar
 *.log
+
+# Passenger yeniden başlatma işareti
+tmp/

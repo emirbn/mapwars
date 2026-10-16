@@ -232,3 +232,6 @@ body.guest .topbar .gold { display: none; }
   .ability { width: 76px; }
   .ability .nm { font-size: 9px; }
 }
+
+.version-warning { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 50; max-width: min(640px, calc(100vw - 32px)); background: #5a1d1d; border: 2px solid #ff8b8b; border-radius: 8px; padding: 10px 14px; font-weight: 700; font-size: 14px; text-align: center; }
+.version-warning button { margin-left: 8px; }

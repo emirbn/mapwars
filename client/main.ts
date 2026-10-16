@@ -1,6 +1,6 @@
 // Arayüz akışı: giriş/kayıt -> menü/lobiler -> bekleme odası -> maç -> zafer ekranı.
 import {
-  ABILITIES, ALLY_REQUEST_MS, ATTACK_SIZES, BOT_LEVELS, BotDifficulty, AbilityDef, ClientMsg, FriendInfo, LobbySummary, MapInfo, MatchResult, NO_OWNER, PlayerStat,
+  ABILITIES, ALLY_REQUEST_MS, ATTACK_SIZES, PROTOCOL_VERSION, BOT_LEVELS, BotDifficulty, AbilityDef, ClientMsg, FriendInfo, LobbySummary, MapInfo, MatchResult, NO_OWNER, PlayerStat,
   Profile, ServerMsg, TERRAIN_NAMES, Terrain, WIN_LAND_RATIO, abilityCost, isLocked, AIR_SITE_MAX_LVL, AIR_RELOAD_MS, airRadius, airUpgradeCost,
 } from "../shared/protocol.js";
 import { MapView, decodeTerrain, drawThumb, fmt } from "./mapview.js";
@@ -82,6 +82,7 @@ function sendAuth(m: ClientMsg) {
 function onMessage(m: ServerMsg) {
   switch (m.t) {
     case "welcome":
+      checkProtocol(m.protocol);
       me = { name: m.name, gold: m.gold, rr: m.rr, unlocks: m.unlocks, guest: !!m.guest };
       maps = m.maps;
       for (const [id, b64] of Object.entries(m.thumbs)) thumbs.set(id, decodeTerrain(b64));
@@ -162,27 +163,30 @@ function onMessage(m: ServerMsg) {
     case "matchStart":
       startMatch(m);
       return;
-    case "tick":
+    case "tick": {
       if (!view) return;
+      // Eski bir sunucu yeni alanları göndermeyebilir: eksik alanlar boş sayılır, oyun çökmez.
+      const L = <T,>(a: T[] | undefined) => a ?? [];
+      const alliances = L(m.alliances);
       allies = new Set<number>();
-      for (let k = 0; k < m.alliances.length; k += 2) {
-        const [a, b] = [m.alliances[k], m.alliances[k + 1]];
+      for (let k = 0; k < alliances.length; k += 2) {
+        const [a, b] = [alliances[k], alliances[k + 1]];
         if (a === youId) allies.add(b);
         else if (b === youId) allies.add(a);
       }
       view.allies = allies;
-      view.applyChanges(m.changes);
-      view.applyTerrain(m.terrainChanges);
-      view.setCities(m.cities, m.turrets, m.airSites, 4);
-      view.setFlights(m.flights, m.serverNow);
-      view.setNaval(m.ports, m.forts, m.ships, m.boats);
-      view.setRails(m.rails, m.trains);
-      view.setAttacks(m.attacks);
-      view.addIncomes(m.incomes);
-      view.addBlasts(m.events);
+      view.applyChanges(L(m.changes));
+      view.applyTerrain(L(m.terrainChanges));
+      view.setCities(L(m.cities), L(m.turrets), L(m.airSites), 4);
+      view.setFlights(L(m.flights), m.serverNow ?? Date.now());
+      view.setNaval(L(m.ports), L(m.forts), L(m.ships), L(m.boats));
+      view.setRails(L(m.rails), L(m.trains));
+      view.setAttacks(L(m.attacks));
+      view.addIncomes(L(m.incomes));
+      view.addBlasts(L(m.events));
       players = m.players;
       view.setPlayers(players);
-      for (const e of m.events) {
+      for (const e of L(m.events)) {
         if (e.target !== youId || e.miss) continue;
         toast(e.intercepted ? "Hava savunman bir saldırıyı düşürdü! 🛡" : "Saldırı altındasın! 💥");
       }
@@ -195,6 +199,7 @@ function onMessage(m: ServerMsg) {
       elapsedMs = m.elapsedMs;
       updateHud();
       return;
+    }
     case "matchEnd":
       me.gold = m.gold;
       me.rr = m.rr;
@@ -209,6 +214,22 @@ function onMessage(m: ServerMsg) {
       showVictory(m.result);
       return;
   }
+}
+
+/**
+ * Sunucu bu oyun dosyasından farklı bir sürümdeyse kalıcı bir uyarı gösterilir. Genelde yayından sonra
+ * sunucu yeniden başlamadığında (ya da tarayıcı eski dosyayı önbellekten verdiğinde) olur.
+ */
+function checkProtocol(server: number | undefined) {
+  document.getElementById("version-warning")?.remove();
+  if (server === PROTOCOL_VERSION) return;
+  const el = document.createElement("div");
+  el.id = "version-warning";
+  el.className = "version-warning";
+  el.innerHTML = `Oyun ile sunucu sürümü uyuşmuyor (oyun v${PROTOCOL_VERSION}, sunucu ${server ? `v${server}` : "eski"}).
+    Sayfayı yenile; düzelmezse sunucu yeniden başlatılmalı. <button class="btn small primary">YENİLE</button>`;
+  el.querySelector("button")!.addEventListener("click", () => location.reload());
+  document.body.append(el);
 }
 
 // ---------- Ekran yardımcıları ----------
