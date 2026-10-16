@@ -202,6 +202,8 @@ export class Match {
     const target = this.owner[i];
     if (target === pid) return;
     if (this.allied(pid, target)) return void p.send?.({ t: "error", message: "Müttefikine saldıramazsın 🤝" });
+    // Sayı olmayan oran NaN'a dönüşür; NaN askerle saldırı hiç asker harcamadan kare alır (sonsuz ordu).
+    if (!Number.isFinite(ratio)) return;
     const r = Math.min(1, Math.max(0.01, ratio));
     const troops = Math.floor(p.troops * r);
     if (troops < 1) return;
@@ -1227,6 +1229,7 @@ export class Match {
 
   private idx(x: number, y: number) {
     const { width: w, height: h } = this.map;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return -1; // istemciden gelen geçersiz koordinat
     x = Math.floor(x); y = Math.floor(y);
     return x < 0 || y < 0 || x >= w || y >= h ? -1 : y * w + x;
   }

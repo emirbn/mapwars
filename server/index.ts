@@ -464,10 +464,11 @@ async function handle(c: Client, msg: ClientMsg) {
       if (l.members.size + l.bots < 2) return send(c, { t: "error", message: "Başlamak için en az 2 oyuncu (bot dahil) gerekli." });
       return startMatch(l);
     }
+    // İstemciden gelen sayılar her zaman sayıya çevrilir; geçersizler maç tarafında reddedilir.
     case "spawn":
-      return c.match?.spawn(c.pid!, msg.x, msg.y);
+      return c.match?.spawn(c.pid!, Number(msg.x), Number(msg.y));
     case "attack":
-      return c.match?.attack(c.pid!, msg.x, msg.y, msg.ratio);
+      return c.match?.attack(c.pid!, Number(msg.x), Number(msg.y), Number(msg.ratio));
     case "ability":
       if (c.match && !c.match.ability(c.pid!, msg.id, Number(msg.x) || 0, Number(msg.y) || 0))
         send(c, { t: "error", message: "Bunu şu an yapamazsın (kredi, menzil veya konum)." });
